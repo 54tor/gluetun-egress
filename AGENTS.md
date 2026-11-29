@@ -46,6 +46,7 @@ sh gateway/tests/probe/run.sh
 sh gateway/tests/vpn-check-measure/run.sh
 sh gateway/tests/background-measure/run.sh
 sh gateway/tests/worker-reap/run.sh
+sh gateway/tests/bounded-run/run.sh
 sh gluetun/tests/post-rules/run.sh
 sh host/tests/firewall/run.sh
 sh tools/tests/addressing/run.sh

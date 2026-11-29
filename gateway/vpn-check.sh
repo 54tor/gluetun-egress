@@ -224,9 +224,29 @@ measure_with_http() {
 	done
 
 	t0=$(now_ms)
-	timeout 60 wget -q -T 20 -O /dev/null "$SPEED_URL" || reject "téléchargement en échec"
+	run_bounded 60 /dev/null wget -q -T 20 -O /dev/null "$SPEED_URL" || reject "téléchargement en échec"
 	elapsed=$(( $(now_ms) - t0 + 1 ))
 	mbps=$(( BYTES * 8 / elapsed / 1000 ))
+}
+
+# Le « timeout » de busybox se détache de son parent : sous le PID 1 d'un Gluetun, qui ne récolte pas, chaque appel laisse un zombie.
+# Borne donc la durée sans lui : $1 secondes, $2 fichier de sortie, puis la commande. Code 124 si la durée est dépassée.
+process_is_alive() { [ -r "/proc/$1/stat" ] && ! grep -q '^[0-9]* ([^)]*) [ZX]' "/proc/$1/stat"; }
+run_bounded() {
+	bounded_seconds=$1; bounded_output=$2; shift 2
+	"$@" >"$bounded_output" 2>/dev/null &
+	bounded_pid=$!
+	bounded_elapsed=0
+	while process_is_alive "$bounded_pid"; do
+		if [ "$bounded_elapsed" -ge "$bounded_seconds" ]; then
+			kill "$bounded_pid" 2>/dev/null
+			wait "$bounded_pid" 2>/dev/null
+			return 124
+		fi
+		sleep 1
+		bounded_elapsed=$(( bounded_elapsed + 1 ))
+	done
+	wait "$bounded_pid"
 }
 
 # Contrôles du CLI Ookla téléchargé ($1 = archive, $2 = dossier d'extraction) : somme SHA-256 d'abord (Ookla n'en publie pas, la
@@ -262,7 +282,8 @@ check_speedtest_archive() {
 		return 1
 	fi
 	chmod 755 "$2/speedtest"
-	version_line=$(timeout 10 "$2/speedtest" --version 2>/dev/null | head -n 1)
+	run_bounded 10 "$STATE.out" "$2/speedtest" --version
+	version_line=$(head -n 1 "$STATE.out")
 	echo "$version_line" | grep -q "Speedtest by Ookla $OOKLA_VERSION" || { log "CLI Ookla refusé : version annoncée « $version_line », attendue $OOKLA_VERSION"; return 1; }
 }
 
@@ -285,7 +306,7 @@ fetch_speedtest() {
 	case "$OOKLA_URL" in https://*) ;; *) log "CLI Ookla refusé : VPN_CHECK_OOKLA_URL doit être en https"; return 1 ;; esac
 	[ "$(uname -m)" = x86_64 ] || { log "CLI Ookla : architecture $(uname -m), x86_64 seulement"; return 1; }
 	fetch_dir=$(mktemp -d) || return 1
-	timeout 30 wget -q -T 20 --max-redirect=0 -O - "$OOKLA_URL" 2>/dev/null | head -c 30000001 >"$fetch_dir/ookla.tgz"
+	run_bounded 30 "$fetch_dir/ookla.tgz" sh -c 'wget -q -T 20 --max-redirect=0 -O - "$1" 2>/dev/null | head -c 30000001' sh "$OOKLA_URL"
 	if check_speedtest_archive "$fetch_dir/ookla.tgz" "$fetch_dir" && mkdir -p "$SPEEDTEST_DIR" && mv "$fetch_dir/speedtest" "$SPEEDTEST_BIN"; then
 		rm -f "$SPEEDTEST_DIR.failed"
 		log "CLI Ookla $OOKLA_VERSION téléchargé et contrôlé"
@@ -305,8 +326,9 @@ measure_with_ookla() {
 		wget -q -T 10 -O /dev/null "$url" || reject "$url muet"
 	done
 
-	speedtest_json=$(timeout "$SPEEDTEST_TIMEOUT_SECONDS" "$SPEEDTEST_BIN" --accept-license --accept-gdpr -f json 2>/dev/null | tr -d '\n') \
+	run_bounded "$SPEEDTEST_TIMEOUT_SECONDS" "$STATE.out" "$SPEEDTEST_BIN" --accept-license --accept-gdpr -f json \
 		|| reject "speedtest Ookla en échec"
+	speedtest_json=$(tr -d '\n' <"$STATE.out")
 	latency=$(echo "$speedtest_json" | sed -n 's/.*"ping":{[^}]*"latency":\([0-9]*\).*/\1/p')
 	download_bytes_per_second=$(echo "$speedtest_json" | sed -n 's/.*"download":{"bandwidth":\([0-9]*\).*/\1/p')
 	upload_bytes_per_second=$(echo "$speedtest_json" | sed -n 's/.*"upload":{"bandwidth":\([0-9]*\).*/\1/p')

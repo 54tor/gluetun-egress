@@ -27,7 +27,7 @@ pid_parent_sans_recolte=$!
 sleep 0.5
 pid_demon=$(cat "$dossier_temporaire/pid_demon")
 
-for demande in 1 2 3; do
+for _ in 1 2 3; do
 	: >"$fichier_demande"
 	sleep 3
 done
