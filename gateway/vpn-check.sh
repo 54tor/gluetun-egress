@@ -53,6 +53,24 @@ PASSED_AT=$STATE.passed_at
 TRIES=$STATE.tries
 # IP déjà mesurée par ce Gluetun : borne le retest « mesure absente » à un seul par IP, même si le fichier de mesure reste illisible ou non inscriptible.
 MEASURED=$STATE.measured
+MEASURE_PID=$STATE.measure_pid
+WORKER_PID=$STATE.worker_pid
+MEASURE_REQUEST=$STATE.request
+
+# Mode « worker » : démon unique, lancé par la sonde, qui est le parent de toutes les mesures de fond. Le PID 1 d'un Gluetun ne récolte
+# pas ses orphelins : une mesure lancée directement par la sonde (qui sort aussitôt) finissait zombie, avec ses « timeout ». Ici le
+# démon attend chaque mesure (`wait`), qui reste son enfant, donc récoltée : aucun zombie, sauf le démon lui-même s'il est tué.
+if [ "$1" = worker ]; then
+	while :; do
+		if [ -e "$MEASURE_REQUEST" ]; then
+			rm -f "$MEASURE_REQUEST"
+			VPN_CHECK_IN_BACKGROUND=1 sh "$0" >/dev/null 2>&1 </dev/null &
+			echo $! >"$MEASURE_PID"
+			wait $!
+		fi
+		sleep 2
+	done
+fi
 
 /gluetun-entrypoint healthcheck >/dev/null 2>&1 || { echo "tunnel indisponible"; exit 1; }
 
@@ -100,7 +118,6 @@ validation_is_still_valid && exit 0
 # Démarrage rapide : le tunnel est déclaré sain dès que la sonde native passe, la mesure et les remplacements de serveur
 # se font ensuite en tâche de fond (un remplacement coupe brièvement le tunnel : les dépendants sont relancés).
 FAST_START=${VPN_CHECK_FAST_START:-1}
-MEASURE_PID=$STATE.measure_pid
 # Vrai si le PID noté est une mesure de fond encore vivante. « kill -0 » ne convient pas : il réussit sur un zombie (le PID 1 d'un Gluetun
 # ne récolte pas ses enfants, la mesure terminée reste zombie) et sur un PID réattribué, ce qui bloquait tout retest. Un zombie a une
 # ligne de commande vide, un PID réattribué une autre : seule celle d'un vpn-check.sh compte.
@@ -110,10 +127,20 @@ background_measure_is_running() {
 	tr '\0' ' ' <"/proc/$measure_pid/cmdline" 2>/dev/null | grep -q 'vpn-check\.sh'
 }
 
+# Vrai si le démon de mesure vit (même contrôle que ci-dessus : un zombie ou un PID réattribué n'a pas « vpn-check.sh worker »).
+worker_is_running() {
+	worker_pid=$(cat "$WORKER_PID" 2>/dev/null)
+	[ -n "$worker_pid" ] || return 1
+	tr '\0' ' ' <"/proc/$worker_pid/cmdline" 2>/dev/null | grep -q 'vpn-check\.sh worker'
+}
+
 if [ "$FAST_START" = 1 ] && [ -z "$VPN_CHECK_IN_BACKGROUND" ]; then
 	background_measure_is_running || {
-		VPN_CHECK_IN_BACKGROUND=1 setsid sh "$0" >/dev/null 2>&1 </dev/null &
-		echo $! >$MEASURE_PID
+		worker_is_running || {
+			setsid sh "$0" worker >/dev/null 2>&1 </dev/null &
+			echo $! >"$WORKER_PID"
+		}
+		: >"$MEASURE_REQUEST"
 	}
 	exit 0
 fi
@@ -197,7 +224,7 @@ measure_with_http() {
 	done
 
 	t0=$(now_ms)
-	wget -q -T 20 -O /dev/null "$SPEED_URL" || reject "téléchargement en échec"
+	timeout 60 wget -q -T 20 -O /dev/null "$SPEED_URL" || reject "téléchargement en échec"
 	elapsed=$(( $(now_ms) - t0 + 1 ))
 	mbps=$(( BYTES * 8 / elapsed / 1000 ))
 }
