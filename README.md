@@ -279,6 +279,7 @@ Facultatif mais recommandé : il écarte les serveurs lents avant que la pile d�
    liste des tunnels en vie. Aucun fichier à copier, aucun socket Docker.
 2. **Sonde de santé** du Gluetun : `healthcheck.test: ["CMD", "sh", "/gateway-state/vpn-check.sh"]`, avec
    `interval: 30s`, `timeout: 60s`, `retries: 3`, `start_period: 4m`, `start_interval: 10s`.
+   Ajouter `init: true` au Gluetun : son PID 1 ne récolte pas les `sh` et `timeout` orphelins d'une sonde interrompue, qui s'accumulent en zombies.
 3. **Serveur de contrôle** : poser `HTTP_CONTROL_SERVER_ADDRESS=127.0.0.1:8000` (boucle locale seulement) et
    `HTTP_CONTROL_SERVER_AUTH_DEFAULT_ROLE='{"auth":"apikey","apikey":"<clé>"}'`, avec la même `<clé>` dans
    `VPN_CHECK_APIKEY` (variable d'environnement du Gluetun, lue par `vpn-check.sh` qui l'envoie dans l'en-tête
