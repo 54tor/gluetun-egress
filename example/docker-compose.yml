@@ -9,7 +9,6 @@ name: vpnstack
 
 x-gluetun: &gluetun
   image: qmcgaw/gluetun:latest
-  init: true   # PID 1 récolte les sh/timeout orphelins du healthcheck (sinon zombies cumulés)
   cap_add: [NET_ADMIN]
   devices: [/dev/net/tun:/dev/net/tun]
   sysctls:
