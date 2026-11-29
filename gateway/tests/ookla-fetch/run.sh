@@ -10,8 +10,9 @@ dossier_du_test=$(cd "$(dirname "$0")" && pwd)
 dossier_temporaire=$(mktemp -d)
 trap 'rm -rf "$dossier_temporaire"' EXIT
 nombre_echecs=0
+STATE="$dossier_temporaire/vpn-check"
 
-for fonction in check_speedtest_archive fetch_speedtest tunnel_has_internet; do
+for fonction in check_speedtest_archive fetch_speedtest tunnel_has_internet process_is_alive run_bounded; do
 	definition=$(sed -n "/^$fonction() {/,/^}/p" "$dossier_du_test/../../vpn-check.sh")
 	[ -n "$definition" ] || { echo "ECHEC extraction : $fonction introuvable dans vpn-check.sh"; exit 1; }
 	eval "$definition"
