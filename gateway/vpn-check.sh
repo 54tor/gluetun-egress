@@ -231,20 +231,21 @@ measure_with_http() {
 
 # Le « timeout » de busybox se détache de son parent : sous le PID 1 d'un Gluetun, qui ne récolte pas, chaque appel laisse un zombie.
 # Borne donc la durée sans lui : $1 secondes, $2 fichier de sortie, puis la commande. Code 124 si la durée est dépassée.
-process_is_alive() { [ -r "/proc/$1/stat" ] && ! grep -q '^[0-9]* ([^)]*) [ZX]' "/proc/$1/stat"; }
+# Sondé au dixième de seconde : il chronomètre le téléchargement HTTP, qu'un pas d'une seconde plafonnait à BYTES × 8 / 1 s (~83 Mbit/s).
+process_is_alive() { [ -r "/proc/$1/stat" ] && ! grep -q '^[0-9]* ([^)]*) [ZX]' "/proc/$1/stat" 2>/dev/null; }
 run_bounded() {
 	bounded_seconds=$1; bounded_output=$2; shift 2
 	"$@" >"$bounded_output" 2>/dev/null &
 	bounded_pid=$!
-	bounded_elapsed=0
+	bounded_tenths=0
 	while process_is_alive "$bounded_pid"; do
-		if [ "$bounded_elapsed" -ge "$bounded_seconds" ]; then
+		if [ "$bounded_tenths" -ge $(( bounded_seconds * 10 )) ]; then
 			kill "$bounded_pid" 2>/dev/null
 			wait "$bounded_pid" 2>/dev/null
 			return 124
 		fi
-		sleep 1
-		bounded_elapsed=$(( bounded_elapsed + 1 ))
+		sleep 0.1
+		bounded_tenths=$(( bounded_tenths + 1 ))
 	done
 	wait "$bounded_pid"
 }
