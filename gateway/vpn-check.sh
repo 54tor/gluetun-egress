@@ -20,6 +20,9 @@ TUNNEL_NAME=${VPN_CHECK_NAME:-}
 # 1 : un serveur dont tun0 n'a pas d'adresse IPv6 globale est recalé (Linux retire l'IPv6 d'une interface dont le MTU, découvert
 # par Gluetun, est sous 1280). 0 (défaut) : aucun contrôle, pour un fournisseur sans IPv6. À poser sur le Gluetun concerné.
 REQUIRE_IPV6=${VPN_CHECK_REQUIRE_IPV6:-0}
+# Relais gateway -> tun0 : il vit dans ce fichier, injecté par compose (configs). Un Gluetun recréé sans lui reste sain vu de
+# l'intérieur alors que le gateway n'a plus aucune sortie. Vide : aucun contrôle.
+POST_RULES_FILE=${VPN_CHECK_POST_RULES_FILE-/iptables/post-rules.txt}
 GATEWAY_UP_FILE=/gateway-state/up
 GATEWAY_STARTED_FILE=/gateway-state/started
 # Aucun remplacement de serveur dans ce délai après le démarrage du gateway (déploiement en cours). 0 : pas de délai.
@@ -72,7 +75,15 @@ if [ "$1" = worker ]; then
 	done
 fi
 
+gateway_relay_ready() {
+	[ -n "$POST_RULES_FILE" ] || return 0
+	[ -s "$POST_RULES_FILE" ] || { echo "relais du gateway absent : $POST_RULES_FILE manquant"; return 1; }
+	iptables -t nat -S POSTROUTING 2>/dev/null | grep -q -- '-o tun0 -j MASQUERADE' || { echo "relais du gateway absent : aucun NAT vers tun0"; return 1; }
+}
+
 /gluetun-entrypoint healthcheck >/dev/null 2>&1 || { echo "tunnel indisponible"; exit 1; }
+# Avant tout remplacement de serveur : un relais absent n'est pas la faute du serveur.
+gateway_relay_ready || exit 1
 
 ip=$(cat /tmp/gluetun/ip 2>/dev/null)
 [ -n "$ip" ] || { echo "IP publique pas encore connue"; exit 1; }

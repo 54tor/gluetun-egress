@@ -44,6 +44,7 @@ sh gateway/tests/watch-port-forward/run.sh
 sh gateway/tests/probe-log/run.sh
 sh gateway/tests/probe/run.sh
 sh gateway/tests/vpn-check-measure/run.sh
+sh gateway/tests/vpn-check-relay/run.sh
 sh gateway/tests/background-measure/run.sh
 sh gateway/tests/worker-reap/run.sh
 sh gateway/tests/bounded-run/run.sh
