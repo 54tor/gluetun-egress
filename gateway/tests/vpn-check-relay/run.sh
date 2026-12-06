@@ -30,6 +30,7 @@ regles_sans_nat='-P POSTROUTING ACCEPT
 # scenario <nom> <code attendu> <fichier post-rules présent : 1/0> <règles NAT> [chemin du fichier, vide pour désactiver]
 scenario() {
 	nom=$1 valeurAttendue=$2 fichier_present=$3 regles=$4
+	# shellcheck disable=SC2034 # lue par gateway_relay_ready, chargée par eval
 	POST_RULES_FILE=${5-"$dossier_temporaire/post-rules.txt"}
 	rm -f "$dossier_temporaire/post-rules.txt"
 	[ "$fichier_present" = 1 ] && echo 'iptables -P FORWARD DROP' > "$dossier_temporaire/post-rules.txt"
