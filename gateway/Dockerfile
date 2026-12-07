@@ -16,9 +16,9 @@ ARG OOKLA_VERSION=1.2.0
 ARG OOKLA_SHA256=5690596c54ff9bed63fa3732f818a05dbc2db19ad36ed68f21ca5f64d5cfeeb7
 RUN mkdir -p /usr/local/share/gateway && if [ "$(uname -m)" = x86_64 ]; then \
       curl -fsSL --proto '=https' -o /tmp/ookla.tgz "https://install.speedtest.net/app/cli/ookla-speedtest-${OOKLA_VERSION}-linux-x86_64.tgz" \
-      && echo "${OOKLA_SHA256}  /tmp/ookla.tgz" | sha256sum -c - \
+      && echo "${OOKLA_SHA256}  /tmp/ookla.tgz" > /tmp/ookla.sha256 && sha256sum -c /tmp/ookla.sha256 \
       && tar -xzf /tmp/ookla.tgz -C /usr/local/share/gateway speedtest \
-      && rm /tmp/ookla.tgz; \
+      && rm /tmp/ookla.tgz /tmp/ookla.sha256; \
     fi
 
 COPY rules.nft /etc/gateway/rules.nft
