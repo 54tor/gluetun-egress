@@ -129,6 +129,11 @@ mkdir -p "$raisons_des_sondes"
 # démarrage (mv : un Gluetun ne lit jamais un fichier à moitié écrit).
 cp /usr/local/share/gateway/vpn-check.sh /run/gateway/.vpn-check.sh.tmp
 mv /run/gateway/.vpn-check.sh.tmp /run/gateway/vpn-check.sh
+# Le CLI Ookla de l'image (absent hors x86_64) : vpn-check.sh le préfère au téléchargement.
+if [ -f /usr/local/share/gateway/speedtest ]; then
+	cp /usr/local/share/gateway/speedtest /run/gateway/.speedtest.tmp
+	mv /run/gateway/.speedtest.tmp /run/gateway/speedtest
+fi
 
 # /run/gateway/active : le VPN actif en IPv4 (contrat historique) ; active6 : celui de l'IPv6.
 for f in $FAMILIES; do

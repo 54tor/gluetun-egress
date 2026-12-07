@@ -10,6 +10,17 @@ LABEL org.opencontainers.image.title="gluetun-egress-gateway" \
 
 RUN apk add --no-cache iproute2 nftables curl su-exec
 
+# CLI Ookla de vpn-check.sh (moteur ookla), livré dans l'image : le gateway le dépose dans gateway-state avec vpn-check.sh.
+# Ookla ne publie pas de somme : celle-ci vient du paquet AUR ookla-speedtest-bin et d'un téléchargement recoupé. x86_64 seulement.
+ARG OOKLA_VERSION=1.2.0
+ARG OOKLA_SHA256=5690596c54ff9bed63fa3732f818a05dbc2db19ad36ed68f21ca5f64d5cfeeb7
+RUN mkdir -p /usr/local/share/gateway && if [ "$(uname -m)" = x86_64 ]; then \
+      curl -fsSL --proto '=https' -o /tmp/ookla.tgz "https://install.speedtest.net/app/cli/ookla-speedtest-${OOKLA_VERSION}-linux-x86_64.tgz" \
+      && echo "${OOKLA_SHA256}  /tmp/ookla.tgz" | sha256sum -c - \
+      && tar -xzf /tmp/ookla.tgz -C /usr/local/share/gateway speedtest \
+      && rm /tmp/ookla.tgz; \
+    fi
+
 COPY rules.nft /etc/gateway/rules.nft
 COPY vpn-check.sh /usr/local/share/gateway/vpn-check.sh
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh

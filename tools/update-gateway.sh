@@ -31,3 +31,5 @@ gateway=$(docker compose ps -q gateway)
 [ -n "$gateway" ] || { echo "gateway absent : rien à déposer" >&2; exit 1; }
 docker exec -i "$gateway" sh -c 'cat >/run/gateway/.vpn-check.sh.tmp && mv /run/gateway/.vpn-check.sh.tmp /run/gateway/vpn-check.sh' <"$nouveau"
 echo "vpn-check.sh déposé"
+docker run --rm --entrypoint cat "$image" /usr/local/share/gateway/speedtest 2>/dev/null | docker exec -i "$gateway" sh -c 'cat >/run/gateway/.speedtest.tmp && if [ -s /run/gateway/.speedtest.tmp ]; then mv /run/gateway/.speedtest.tmp /run/gateway/speedtest; else rm -f /run/gateway/.speedtest.tmp; fi' \
+	&& echo "CLI Ookla déposé (s'il est dans l'image)"

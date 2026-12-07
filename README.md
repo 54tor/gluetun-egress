@@ -158,8 +158,8 @@ git clone https://github.com/54tor/gluetun-egress.git && docker build -t gluetun
 cd gluetun-egress/example && docker compose up -d --build                                              # le compose construit `gateway`
 ```
 
-`#v1.0.0:gateway` : la révision (tag, branche ou commit), puis le sous-dossier du contexte. Le build n'a besoin d'aucun secret ; le
-CLI d'Ookla n'est pas téléchargé à la construction (§4.8).
+`#v1.0.0:gateway` : la révision (tag, branche ou commit), puis le sous-dossier du contexte. Le build n'a besoin d'aucun secret ; il télécharge le
+CLI d'Ookla (x86_64) et vérifie sa somme SHA-256 (§4.8).
 
 Première publication refusée (`permission_denied: write_package`) : le paquet existe déjà sans être lié au dépôt (créé à la main, ou
 sans le label `org.opencontainers.image.source`). Sur GitHub : Packages, `gluetun-egress-gateway`, Package settings, « Manage Actions
@@ -623,7 +623,7 @@ serveur de contrôle n'écoute que sur la boucle locale et refuse toute requête
 le temps des remplacements : un `depends_on: service_healthy` n'aboutit qu'avec un serveur validé.
 ⚠️ `SERVER_NAMES` réduit à un seul serveur rend le remplacement inopérant.
 
-**Moteur `ookla`.** Le CLI d'Ookla n'est **pas** dans l'image (binaire non redistribuable) : `vpn-check.sh` le télécharge une fois, par le tunnel qui vient d'être validé, dans `/tmp` du Gluetun (`VPN_CHECK_OOKLA_URL`, version `VPN_CHECK_OOKLA_VERSION`). Le téléchargement attend que `VPN_CHECK_LATENCY_URLS` réponde par le tunnel (un tunnel qui vient de monter n'a pas toujours de route ni de DNS : sans internet, rien n'est téléchargé et le prochain contrôle réessaie, sans le délai d'une heure), passe en HTTPS (certificats vérifiés, aucune redirection suivie) et le fichier est refusé si sa somme SHA-256 diffère de `VPN_CHECK_OOKLA_SHA256` (livrée pour la `1.2.0` ; Ookla n'en publie pas : elle vient du paquet AUR `ookla-speedtest-bin` et d'un téléchargement recoupé, à refaire de la même façon pour une autre version), ou s'il échoue à l'un de ces contrôles : taille de 0,5 à 30 Mo, archive contenant `speedtest` sans chemin absolu ni `..`, en-tête ELF x86_64, `speedtest --version` annonçant la version attendue. Il s'exécute en root dans le Gluetun : l'URL de téléchargement est donc une frontière de confiance. Si le téléchargement ou un contrôle échoue, la mesure retombe sur le moteur `http` (une ligne dans les logs) et le téléchargement est retenté après `VPN_CHECK_OOKLA_RETRY_SECONDS`. Le Gluetun perd son binaire à sa recréation : il est alors retéléchargé. Ce n'est pas le moteur par défaut (`VPN_CHECK_ENGINE=ookla` l'active) : la latence et le débit viennent de son test
+**Moteur `ookla`.** Le CLI d'Ookla est **dans l'image** du gateway (téléchargé au build, somme SHA-256 contrôlée, x86_64 seulement) : le gateway le dépose dans `gateway-state` avec `vpn-check.sh`, et `vpn-check.sh` le copie dans `/tmp` du Gluetun. À défaut (autre architecture, volume déposé par une ancienne image), `vpn-check.sh` le télécharge une fois, par le tunnel qui vient d'être validé (`VPN_CHECK_OOKLA_URL`, version `VPN_CHECK_OOKLA_VERSION`) ; ce qui suit décrit ce repli. Le téléchargement attend que `VPN_CHECK_LATENCY_URLS` réponde par le tunnel (un tunnel qui vient de monter n'a pas toujours de route ni de DNS : sans internet, rien n'est téléchargé et le prochain contrôle réessaie, sans le délai d'une heure), passe en HTTPS (certificats vérifiés, aucune redirection suivie) et le fichier est refusé si sa somme SHA-256 diffère de `VPN_CHECK_OOKLA_SHA256` (livrée pour la `1.2.0` ; Ookla n'en publie pas : elle vient du paquet AUR `ookla-speedtest-bin` et d'un téléchargement recoupé, à refaire de la même façon pour une autre version), ou s'il échoue à l'un de ces contrôles : taille de 0,5 à 30 Mo, archive contenant `speedtest` sans chemin absolu ni `..`, en-tête ELF x86_64, `speedtest --version` annonçant la version attendue. Il s'exécute en root dans le Gluetun : l'URL de téléchargement est donc une frontière de confiance. Si le téléchargement ou un contrôle échoue, la mesure retombe sur le moteur `http` (une ligne dans les logs) et le téléchargement est retenté après `VPN_CHECK_OOKLA_RETRY_SECONDS`. Le Gluetun perd son binaire à sa recréation : il est alors retéléchargé. Ce n'est pas le moteur par défaut (`VPN_CHECK_ENGINE=ookla` l'active) : la latence et le débit viennent de son test
 (la joignabilité de `VPN_CHECK_URLS` reste testée), avec `VPN_CHECK_OOKLA_ACCEPT_LICENSE=yes` par défaut. Trois points à savoir avant de l'activer :
 - **Licence :** le CLI se déclare réservé à un usage personnel et non commercial, sur un ordinateur personnel, et
   n'est pas redistribuable. Le script passe `--accept-license` tant que `VPN_CHECK_OOKLA_ACCEPT_LICENSE` vaut `yes`
@@ -933,7 +933,7 @@ le premier à saturer. Ajouter des tunnels n'ajoute de la capacité qu'avec `lb_
   qualité et l'orchestration autour.
 - wireproxy (image `ghcr.io/windtf/wireproxy`) : WireGuard en espace utilisateur pour l'entrée.
 - Caddy et `wollomatic/socket-proxy` (image `wollomatic/socket-proxy`).
-- Ookla Speedtest CLI : téléchargé à l'exécution, sous sa propre licence (usage personnel et non commercial).
+- Ookla Speedtest CLI : embarqué dans l'image (et téléchargé en repli), sous sa propre licence (usage personnel et non commercial).
 
 ## Licence
 

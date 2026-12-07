@@ -37,7 +37,9 @@ BAD_TTL_SECONDS=${VPN_CHECK_BAD_TTL_SECONDS:-86400}
 ENGINE=${VPN_CHECK_ENGINE:-http}
 # « yes » accepte la licence d'Ookla (usage personnel et non commercial) ; « no » : la mesure retombe sur http.
 OOKLA_ACCEPT_LICENSE=${VPN_CHECK_OOKLA_ACCEPT_LICENSE:-yes}
-# Le CLI d'Ookla n'est pas dans l'image (binaire non redistribuable) : téléchargé une fois, par le tunnel validé, et gardé dans /tmp.
+# Le CLI d'Ookla vient de l'image du gateway (déposé dans gateway-state). À défaut (autre architecture, volume ancien), il est
+# téléchargé une fois, par le tunnel validé, et gardé dans /tmp.
+IMAGE_SPEEDTEST=/gateway-state/speedtest
 OOKLA_VERSION=${VPN_CHECK_OOKLA_VERSION:-1.2.0}
 OOKLA_URL=${VPN_CHECK_OOKLA_URL:-https://install.speedtest.net/app/cli/ookla-speedtest-$OOKLA_VERSION-linux-x86_64.tgz}
 # Somme SHA-256 de l'archive : sans elle, le binaire est refusé. Connue pour la 1.2.0 seulement ; pour une autre version, la fournir.
@@ -315,10 +317,15 @@ tunnel_has_internet() {
 	return 1
 }
 
-# 0 si $SPEEDTEST_BIN est prêt. Le téléchargement passe par le tunnel (HTTPS, certificats vérifiés par wget, aucune redirection suivie),
+# 0 si $SPEEDTEST_BIN est prêt (copie du CLI de l'image, sinon téléchargement). Le téléchargement passe par le tunnel (HTTPS, certificats vérifiés par wget, aucune redirection suivie),
 # lu sur 30 Mo au plus et 30 s au plus.
 fetch_speedtest() {
 	[ -x "$SPEEDTEST_BIN" ] && return 0
+	if [ -f "$IMAGE_SPEEDTEST" ] && [ ! -L "$IMAGE_SPEEDTEST" ] && mkdir -p "$SPEEDTEST_DIR" \
+		&& cp "$IMAGE_SPEEDTEST" "$SPEEDTEST_BIN.tmp" && chmod 755 "$SPEEDTEST_BIN.tmp" && mv "$SPEEDTEST_BIN.tmp" "$SPEEDTEST_BIN"; then
+		log "CLI Ookla fourni par l'image du gateway"
+		return 0
+	fi
 	last_failure=$(cat "$SPEEDTEST_DIR.failed" 2>/dev/null || echo 0)
 	[ $(( $(date +%s) - last_failure )) -ge "$OOKLA_RETRY_SECONDS" ] || return 1
 	tunnel_has_internet || { log "CLI Ookla : le tunnel n'a pas encore internet, nouvel essai au prochain contrôle"; return 1; }
