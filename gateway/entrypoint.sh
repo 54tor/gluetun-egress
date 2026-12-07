@@ -173,7 +173,7 @@ while :; do
 
 	for f in $FAMILIES; do
 		# failover : le premier VPN "up" dans l'ordre gagne ; balance-* : tous les VPN "up" ; par famille
-		want=none want_ips= up_names= etats_des_tunnels=
+		want=none want_ips= up_names=
 		i=0
 		for ip in $(ips_of $f); do
 			i=$((i + 1))
@@ -190,7 +190,6 @@ while :; do
 			fi
 			eval "ok${f}_$i=$ok ko${f}_$i=$ko up${f}_$i=$up down${f}_$i=$down"
 			[ "$up" = 1 ] && up_names="$up_names vpn$i"
-			etats_des_tunnels="$etats_des_tunnels vpn$i:$up"
 			if [ "$up" = 1 ] && { [ -z "$want_ips" ] || [ "$EGRESS_MODE" != failover ]; }; then
 				want_ips="$want_ips $ip"
 				if [ "$want" = none ]; then want=vpn$i; else want="$want,vpn$i"; fi
@@ -198,9 +197,6 @@ while :; do
 		done
 
 		[ "$f" = 4 ] && echo "$up_names" > /run/gateway/up
-		if [ "$f" = 4 ]; then
-			ecrire_etat_tunnels /run/gateway/tunnels.json /run/gateway-measure "$etats_des_tunnels" "$(date +%s)" || log "tunnels.json non écrit"
-		fi
 		# idempotent, rejoué à chaque cycle (auto-réparation si la route a été modifiée)
 		if [ "$want" = none ]; then
 			ipf $f route replace unreachable default
@@ -219,6 +215,14 @@ while :; do
 			log "sortie IPv$f active -> $want"
 		fi
 	done
+
+	# État par famille de chaque tunnel ; « - » : pas d'IPv6 configurée pour ce rang de VPN_IPS6.
+	etats_des_tunnels= i=0
+	for ip in $VPN_IPS; do
+		i=$((i + 1))
+		eval "etats_des_tunnels=\"\$etats_des_tunnels vpn$i:\$up4_$i:\${up6_$i:--}\""
+	done
+	ecrire_etat_tunnels /run/gateway/tunnels.json /run/gateway-measure "$etats_des_tunnels" "$(date +%s)" || log "tunnels.json non écrit"
 
 	# Sans aucun VPN validé, on resonde vite : la première sortie n'attend pas RISE_THRESHOLD × PROBE_INTERVAL.
 	if [ "$active4" = none ]; then attente=$PROBE_INTERVAL_DOWN; else attente=$PROBE_INTERVAL; fi

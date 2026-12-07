@@ -43,6 +43,16 @@ verifier "vpn1-aucune-adresse-sans-environnement" '[]' "$(jq -c '.tunnels[] | se
 VPN_IPS="172.30.20.11 172.30.20.12" VPN_IPS6="fd30:20::11 fd30:20::12" ecrire_etat_tunnels "$fichier_tunnels" "$dossier_de_travail" "vpn1:1 vpn2:1 vpn9:1" 1700000100
 verifier "vpn2-adresses-d-entree" '["172.30.20.12","fd30:20::12"]' "$(jq -c '.tunnels[] | select(.name == "vpn2") | .ingress_ips' "$fichier_tunnels")"
 verifier "rang-hors-liste-vide" '[]' "$(jq -c '.tunnels[] | select(.name == "vpn9") | .ingress_ips' "$fichier_tunnels")"
+# État par famille : « nom:up4:up6 », « - » pour un tunnel sans IPv6 configurée (up6 null). « up » reste l'IPv4.
+ecrire_etat_tunnels "$fichier_tunnels" "$dossier_de_travail" "vpn1:1:0 vpn2:0:1 vpn3:1:-" 1700000100
+verifier "vpn1-up4" true "$(jq '.tunnels[] | select(.name == "vpn1") | .up4' "$fichier_tunnels")"
+verifier "vpn1-up6-down" false "$(jq '.tunnels[] | select(.name == "vpn1") | .up6' "$fichier_tunnels")"
+verifier "vpn2-up-suit-ipv4" false "$(jq '.tunnels[] | select(.name == "vpn2") | .up' "$fichier_tunnels")"
+verifier "vpn2-up6" true "$(jq '.tunnels[] | select(.name == "vpn2") | .up6' "$fichier_tunnels")"
+verifier "vpn3-sans-ipv6-null" null "$(jq '.tunnels[] | select(.name == "vpn3") | .up6' "$fichier_tunnels")"
+ecrire_etat_tunnels "$fichier_tunnels" "$dossier_de_travail" "vpn1:1" 1700000100
+verifier "ancien-format-up6-null" null "$(jq '.tunnels[0].up6' "$fichier_tunnels")"
+verifier "ancien-format-up4" true "$(jq '.tunnels[0].up4' "$fichier_tunnels")"
 verifier "aucun-temporaire" 1 "$(find "$dossier_de_travail" -maxdepth 1 -name '*tunnels.json*' | wc -l | tr -d ' ')"
 
 # Mesure qui est un lien symbolique (vers un fichier lisible) : refusée, champs à null

@@ -47,7 +47,17 @@ lire_ligne_de_mesure() {
 	return 0
 }
 
-# ecrire_etat_tunnels <fichier> <dossier des mesures> "<tunnel>:<1 si up, 0 sinon> ..." <maintenant, en secondes>
+# Un état de sonde (1, 0, ou « - » pour une famille non configurée) en booléen JSON.
+json_etat_de_famille() {
+	case "$1" in
+		1) echo true ;;
+		0) echo false ;;
+		*) echo null ;;
+	esac
+}
+
+# ecrire_etat_tunnels <fichier> <dossier des mesures> "<tunnel>:<up4>[:<up6>] ..." <maintenant, en secondes>
+# up4, up6 : 1 si la sonde de la famille est validée, 0 sinon, « - » (ou up6 absent) sans IPv6 configurée.
 ecrire_etat_tunnels() {
 	fichier_tunnels="$1"
 	dossier_des_mesures="$2"
@@ -61,7 +71,11 @@ ecrire_etat_tunnels() {
 	printf '{"written_at":%s,"tunnels":[' "$date_ecriture" > "$fichier_temporaire"
 	for etat_du_tunnel in $etats_des_tunnels; do
 		nom_du_tunnel=${etat_du_tunnel%%:*}
-		[ "${etat_du_tunnel##*:}" = 1 ] && est_up=true || est_up=false
+		etats_des_familles=${etat_du_tunnel#*:}
+		etat_ipv4=${etats_des_familles%%:*}
+		etat_ipv6=-
+		[ "$etats_des_familles" = "$etat_ipv4" ] || etat_ipv6=${etats_des_familles#*:}
+		[ "$etat_ipv4" = 1 ] && est_up=true || est_up=false
 		latence_ms= debit_mbit= date_mesure= ip_publique= debit_montant_mbit=
 		fichier_de_mesure="$dossier_des_mesures/$nom_du_tunnel/measure"
 		ligne_de_mesure=
@@ -71,8 +85,8 @@ ecrire_etat_tunnels() {
 		read -r latence_ms debit_mbit date_mesure ip_publique debit_montant_mbit <<EOF_MESURE
 $ligne_de_mesure
 EOF_MESURE
-		printf '%s{"name":"%s","up":%s,"public_ip":%s,"latency_ms":%s,"down_mbps":%s,"up_mbps":%s,"measured_at":%s,"ingress_ips":%s}' \
-			"$separateur" "$nom_du_tunnel" "$est_up" "$(json_adresse_ou_null "$ip_publique")" \
+		printf '%s{"name":"%s","up":%s,"up4":%s,"up6":%s,"public_ip":%s,"latency_ms":%s,"down_mbps":%s,"up_mbps":%s,"measured_at":%s,"ingress_ips":%s}' \
+			"$separateur" "$nom_du_tunnel" "$est_up" "$est_up" "$(json_etat_de_famille "$etat_ipv6")" "$(json_adresse_ou_null "$ip_publique")" \
 			"$(json_nombre_ou_null "$latence_ms")" "$(json_nombre_ou_null "$debit_mbit")" "$(json_nombre_ou_null "$debit_montant_mbit")" \
 			"$(json_nombre_ou_null "$date_mesure")" "$(json_adresses_d_entree "$nom_du_tunnel")" >> "$fichier_temporaire"
 		separateur=,
