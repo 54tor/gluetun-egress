@@ -91,6 +91,7 @@ SPEEDTEST_DIR="$dossier_temporaire/speedtest"
 SPEEDTEST_BIN="$SPEEDTEST_DIR/speedtest"
 OOKLA_URL=https://exemple.invalide/ookla.tgz
 OOKLA_RETRY_SECONDS=3600
+IMAGE_SPEEDTEST="$dossier_temporaire/absent-de-l-image"
 
 fetch_speedtest >/dev/null 2>&1
 verifier "premier-echec-code" 1 "$?"
@@ -116,5 +117,20 @@ mkdir -p "$SPEEDTEST_DIR" && printf '#!/bin/sh\n' >"$SPEEDTEST_BIN" && chmod +x 
 fetch_speedtest
 verifier "binaire-present-pas-de-telechargement" 0 "$?"
 verifier "binaire-present-sans-appel" 2 "$(appels)"
+
+# CLI fourni par l'image : copié sans téléchargement ; un lien symbolique est ignoré.
+rm -rf "$SPEEDTEST_DIR"
+printf '#!/bin/sh\necho image\n' >"$dossier_temporaire/speedtest-image"
+ln -s "$dossier_temporaire/speedtest-image" "$dossier_temporaire/lien-image"
+IMAGE_SPEEDTEST="$dossier_temporaire/lien-image"
+rm -f "$SPEEDTEST_DIR.failed"
+OOKLA_RETRY_SECONDS=3600
+fetch_speedtest >/dev/null 2>&1
+verifier "image-lien-symbolique-ignore" 1 "$([ -x "$SPEEDTEST_BIN" ] && echo 0 || echo 1)"
+IMAGE_SPEEDTEST="$dossier_temporaire/speedtest-image"
+fetch_speedtest >/dev/null 2>&1
+verifier "image-code" 0 "$?"
+verifier "image-contenu-copie" image "$("$SPEEDTEST_BIN")"
+verifier "image-sans-nouvel-appel" 3 "$(appels)"
 
 [ "$nombre_echecs" -eq 0 ]
