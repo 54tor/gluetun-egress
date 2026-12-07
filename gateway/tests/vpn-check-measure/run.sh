@@ -57,4 +57,21 @@ echo "$ip" >"$MEASURED"
 measure_is_missing_for_this_ip
 verifier "ip-deja-mesuree-pas-de-retest" "1" "$?"
 
+eval "$(sed -n '/^publish_rejected_measure() {/,/^}/p' "$dossier_du_test/../../vpn-check.sh")"
+MEASURE_FILE="$dossier_temporaire/mesure-recalee"
+ip=198.51.100.9
+latency=
+mbps=
+up_mbps=
+echo "- - - 198.51.100.9" >"$MEASURE_FILE"
+publish_rejected_measure
+verifier "recale-sans-latence-fichier-intact" "- - - 198.51.100.9" "$(cat "$MEASURE_FILE")"
+latency=670
+publish_rejected_measure
+verifier "recale-latence-seule" "670 - 198.51.100.9 " "$(cut -d' ' -f1,2,4,5 "$MEASURE_FILE" | sed 's/ *$/ /')"
+mbps=12
+up_mbps=5
+publish_rejected_measure
+verifier "recale-latence-et-debits" "670 12 198.51.100.9 5" "$(cut -d' ' -f1,2,4,5 "$MEASURE_FILE")"
+
 [ "$nombre_echecs" -eq 0 ]

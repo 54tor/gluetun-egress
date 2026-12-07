@@ -187,7 +187,15 @@ gateway_started_recently() {
 	[ -n "$gateway_started_at" ] && [ $(( $(date +%s) - gateway_started_at )) -lt "$REROLL_GRACE_SECONDS" ]
 }
 
+# Un serveur recalé garde sa mesure déjà prise (latence, débit s'il existe) dans le fichier de mesure : l'écran de supervision montre
+# pourquoi il est rejeté au lieu de tirets. Sans latence mesurée (IPv6, recalage d'office), le fichier reste tel quel.
+publish_rejected_measure() {
+	[ -n "${latency:-}" ] || return 0
+	{ echo "$latency ${mbps:--} $(date +%s) $ip ${up_mbps:-}" >"$MEASURE_FILE.tmp" && mv "$MEASURE_FILE.tmp" "$MEASURE_FILE"; } 2>/dev/null || true
+}
+
 reject() {
+	publish_rejected_measure
 	# Un recalage d'office garde la date du recalage d'origine : sinon l'IP n'expirerait jamais.
 	ip_is_recently_bad || remember_bad_ip
 	if [ "$REROLL_ONLY_IF_OTHER_UP" = 1 ] && ! another_tunnel_is_up; then
