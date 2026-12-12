@@ -25,6 +25,10 @@ REQUIRE_IPV6=${VPN_CHECK_REQUIRE_IPV6:-0}
 POST_RULES_FILE=${VPN_CHECK_POST_RULES_FILE-/iptables/post-rules.txt}
 GATEWAY_UP_FILE=/gateway-state/up
 GATEWAY_STARTED_FILE=/gateway-state/started
+GATEWAY_ACTIVE_FILE=/gateway-state/active
+# Rotation des serveurs (EGRESS_ROTATE_SERVERS du gateway) : « <tunnel> <epoch> », le tunnel au repos à renouveler. Valable ce délai.
+GATEWAY_RENEW_FILE=/gateway-state/renew
+RENEW_VALID_SECONDS=600
 # Aucun remplacement de serveur dans ce délai après le démarrage du gateway (déploiement en cours). 0 : pas de délai.
 REROLL_GRACE_SECONDS=${VPN_CHECK_REROLL_GRACE_SECONDS:-300}
 # 1 (défaut) : un serveur recalé n'est remplacé que si un autre tunnel est en vie (un lien médiocre vaut mieux que
@@ -55,6 +59,8 @@ STATE=/tmp/vpn-check
 BAD=$STATE.bad
 PASSED=$STATE.passed
 PASSED_AT=$STATE.passed_at
+# Date de la dernière demande de renouvellement traitée (gateway-state est en lecture seule : on ne peut pas effacer la demande).
+RENEWED=$STATE.renewed
 TRIES=$STATE.tries
 # IP déjà mesurée par ce Gluetun : borne le retest « mesure absente » à un seul par IP, même si le fichier de mesure reste illisible ou non inscriptible.
 MEASURED=$STATE.measured
@@ -126,6 +132,43 @@ validation_is_still_valid() {
 	return 1
 }
 
+log() { echo "$*"; echo "[vpn-check] $ip : $*" >/proc/1/fd/1; }
+
+# Vrai pendant REROLL_GRACE_SECONDS après le démarrage du gateway ; sans fichier lisible, pas de délai.
+gateway_started_recently() {
+	gateway_started_at=$(cat "$GATEWAY_STARTED_FILE" 2>/dev/null) || return 1
+	[ -n "$gateway_started_at" ] && [ $(( $(date +%s) - gateway_started_at )) -lt "$REROLL_GRACE_SECONDS" ]
+}
+
+# Gluetun retire un serveur au hasard dans son filtre quand le VPN est arrêté puis relancé.
+change_server() {
+	for status in stopped running; do
+		wget -q -T 10 -O /dev/null --method=PUT --header='Content-Type: application/json' \
+			--header="X-API-Key: $VPN_CHECK_APIKEY" --body-data="{\"status\":\"$status\"}" http://127.0.0.1:8000/v1/vpn/status
+	done
+}
+
+# Vrai si le gateway demande de renouveler CE tunnel, qu'il n'est plus celui qui porte la sortie et qu'un autre tunnel est en vie.
+# Pose ensuite requested_at.
+server_renewal_requested() {
+	[ -n "$TUNNEL_NAME" ] || return 1
+	read -r requested_name requested_at <"$GATEWAY_RENEW_FILE" 2>/dev/null || return 1
+	[ "$requested_name" = "$TUNNEL_NAME" ] || return 1
+	case "$requested_at" in '' | *[!0-9]*) return 1 ;; esac
+	[ "$requested_at" -gt "$(cat $RENEWED 2>/dev/null || echo 0)" ] || return 1
+	[ $(( $(date +%s) - requested_at )) -lt "$RENEW_VALID_SECONDS" ] || return 1
+	[ "$(cat "$GATEWAY_ACTIVE_FILE" 2>/dev/null)" != "$TUNNEL_NAME" ] || return 1
+	! gateway_started_recently && another_tunnel_is_up
+}
+
+if server_renewal_requested; then
+	echo "$requested_at" >$RENEWED
+	rm -f $PASSED
+	log "rotation planifiée : changement de serveur"
+	change_server
+	exit 1
+fi
+
 validation_is_still_valid && exit 0
 
 # Démarrage rapide : le tunnel est déclaré sain dès que la sonde native passe, la mesure et les remplacements de serveur
@@ -161,8 +204,6 @@ fi
 # /proc/uptime : la date de busybox ne donne pas les millisecondes.
 now_ms() { awk '{ printf "%d", $1 * 1000 }' /proc/uptime; }
 
-log() { echo "$*"; echo "[vpn-check] $ip : $*" >/proc/1/fd/1; }
-
 ip_is_recently_bad() {
 	[ -f "$BAD" ] || return 1
 	now_seconds=$(date +%s)
@@ -181,12 +222,6 @@ remember_bad_ip() {
 		done <"$BAD"
 		echo "$ip $now_seconds"
 	} >"$BAD.tmp" && mv "$BAD.tmp" "$BAD"
-}
-
-# Vrai pendant REROLL_GRACE_SECONDS après le démarrage du gateway ; sans fichier lisible, pas de délai.
-gateway_started_recently() {
-	gateway_started_at=$(cat "$GATEWAY_STARTED_FILE" 2>/dev/null) || return 1
-	[ -n "$gateway_started_at" ] && [ $(( $(date +%s) - gateway_started_at )) -lt "$REROLL_GRACE_SECONDS" ]
 }
 
 # Un serveur recalé garde sa mesure déjà prise (latence, débit s'il existe) dans le fichier de mesure : l'écran de supervision montre
@@ -216,10 +251,7 @@ reject() {
 		exit 1
 	fi
 	log "recalé ($1), changement de serveur ($tries/$MAX_REROLLS)"
-	for status in stopped running; do
-		wget -q -T 10 -O /dev/null --method=PUT --header='Content-Type: application/json' \
-			--header="X-API-Key: $VPN_CHECK_APIKEY" --body-data="{\"status\":\"$status\"}" http://127.0.0.1:8000/v1/vpn/status
-	done
+	change_server
 	exit 1
 }
 

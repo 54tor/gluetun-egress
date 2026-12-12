@@ -195,6 +195,7 @@ services:
     environment:
       EGRESS_MODE: ${EGRESS_MODE:-failover}
       EGRESS_ROTATE: ${EGRESS_ROTATE:-}
+      EGRESS_ROTATE_SERVERS: ${EGRESS_ROTATE_SERVERS:-0}
       TZ: ${TZ:-Europe/Paris}
       HEALTH_REQUIRE_EGRESS: ${HEALTH_REQUIRE_EGRESS:-1}
       APP_PORT: ${APP_PORT}

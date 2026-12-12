@@ -19,6 +19,9 @@ EGRESS_MODE=${EGRESS_MODE:-failover}
 # Désactivé par défaut. Failover seulement : à l'échéance, la sortie passe au VPN suivant dans VPN_IPS (en cycle). Valeur : durée
 # ISO 8601 (PT5H : toutes les 5 h) ou expression cron à 5 champs (0 4 * * * : chaque jour à 4 h), à l'heure du conteneur (TZ).
 EGRESS_ROTATE=${EGRESS_ROTATE:-}
+# 1 : à chaque rotation, le VPN que la sortie vient de quitter change aussi de serveur (nouvelle IP) : un seul à la fois, et
+# seulement s'il est au repos (vpn-check.sh du Gluetun lit /run/gateway/renew). Exige EGRESS_ROTATE.
+EGRESS_ROTATE_SERVERS=${EGRESS_ROTATE_SERVERS:-0}
 PROBE_INTERVAL=${PROBE_INTERVAL:-5}
 PROBE_INTERVAL_DOWN=${PROBE_INTERVAL_DOWN:-1}
 PROBE_TIMEOUT=${PROBE_TIMEOUT:-4}
@@ -39,6 +42,7 @@ if [ -n "$EGRESS_ROTATE" ]; then
 	[ "$EGRESS_MODE" = failover ] || { echo "gateway: EGRESS_ROTATE exige EGRESS_MODE=failover" >&2; exit 1; }
 	rotation_init "$EGRESS_ROTATE" "$(date +%s)" || { echo "gateway: EGRESS_ROTATE doit être une durée ISO 8601 (PT5H) ou une expression cron à 5 champs" >&2; exit 1; }
 fi
+case "$EGRESS_ROTATE_SERVERS" in 0) ;; 1) [ -n "$EGRESS_ROTATE" ] || { echo "gateway: EGRESS_ROTATE_SERVERS exige EGRESS_ROTATE" >&2; exit 1; } ;; *) echo "gateway: EGRESS_ROTATE_SERVERS doit valoir 0 ou 1" >&2; exit 1 ;; esac
 check ALLOW_IN "$ALLOW_IN" '0-9.:'
 check ALLOW_OUT "$ALLOW_OUT" '0-9.:'
 check VPN_IPS "$VPN_IPS" '0-9.'
@@ -185,6 +189,9 @@ while :; do
 	# rotation : le décalage passe au rang qui suit le VPN actif en IPv4 (rien à faire si aucun n'est actif)
 	if [ -n "$EGRESS_ROTATE" ] && rotation_echue "$(date +%s)" && [ "$rang_actif4" -gt 0 ]; then
 		decalage_rotation=$((rang_actif4 % $(set -- $VPN_IPS; echo $#)))
+		if [ "$EGRESS_ROTATE_SERVERS" = 1 ]; then
+			echo "vpn$rang_actif4 $(date +%s)" > /run/gateway/.renew.tmp && mv /run/gateway/.renew.tmp /run/gateway/renew
+		fi
 		log "rotation planifiée (EGRESS_ROTATE=$EGRESS_ROTATE)"
 	fi
 	# sondes en parallèle, familles comprises : la détection d'un VPN ne dépend pas des timeouts des autres
