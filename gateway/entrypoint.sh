@@ -38,10 +38,6 @@ export DOCKER_SOCKET
 # `case` et non grep : grep valide ligne par ligne, une valeur sur plusieurs lignes passerait.
 check() { case "$2" in *[!$3' ']*) echo "gateway: $1 contient des caractères invalides" >&2; exit 1 ;; esac; }
 case "$EGRESS_MODE" in failover|balance-dest|balance-flow) ;; *) echo "gateway: EGRESS_MODE doit valoir failover, balance-dest ou balance-flow" >&2; exit 1 ;; esac
-if [ -n "$EGRESS_ROTATE" ]; then
-	[ "$EGRESS_MODE" = failover ] || { echo "gateway: EGRESS_ROTATE exige EGRESS_MODE=failover" >&2; exit 1; }
-	rotation_init "$EGRESS_ROTATE" "$(date +%s)" || { echo "gateway: EGRESS_ROTATE doit être une durée ISO 8601 (PT5H) ou une expression cron à 5 champs" >&2; exit 1; }
-fi
 case "$EGRESS_ROTATE_SERVERS" in 0) ;; 1) [ -n "$EGRESS_ROTATE" ] || { echo "gateway: EGRESS_ROTATE_SERVERS exige EGRESS_ROTATE" >&2; exit 1; } ;; *) echo "gateway: EGRESS_ROTATE_SERVERS doit valoir 0 ou 1" >&2; exit 1 ;; esac
 check ALLOW_IN "$ALLOW_IN" '0-9.:'
 check ALLOW_OUT "$ALLOW_OUT" '0-9.:'
@@ -80,6 +76,11 @@ log() { echo "$(date -Iseconds) gateway: $*"; }
 . /usr/local/bin/probe.sh
 . /usr/local/bin/tunnels-json.sh
 . /usr/local/bin/rotation.sh
+
+if [ -n "$EGRESS_ROTATE" ]; then
+	[ "$EGRESS_MODE" = failover ] || { echo "gateway: EGRESS_ROTATE exige EGRESS_MODE=failover" >&2; exit 1; }
+	rotation_init "$EGRESS_ROTATE" "$(date +%s)" || { echo "gateway: EGRESS_ROTATE doit être une durée ISO 8601 (PT5H) ou une expression cron à 5 champs" >&2; exit 1; }
+fi
 
 restart_dependents() { # $1=n° du VPN revenu après une panne
 	eval "names=\${RESTART_DEPENDENTS_$1:-}"
