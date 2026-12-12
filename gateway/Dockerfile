@@ -8,7 +8,7 @@ LABEL org.opencontainers.image.title="gluetun-egress-gateway" \
       org.opencontainers.image.source="${SOURCE}" \
       org.opencontainers.image.licenses="MIT"
 
-RUN apk add --no-cache iproute2 nftables curl su-exec
+RUN apk add --no-cache iproute2 nftables curl su-exec tzdata
 
 # CLI Ookla de vpn-check.sh (moteur ookla), livré dans l'image : le gateway le dépose dans gateway-state avec vpn-check.sh.
 # Ookla ne publie pas de somme : celle-ci vient du paquet AUR ookla-speedtest-bin et d'un téléchargement recoupé. x86_64 seulement.
@@ -28,6 +28,7 @@ COPY watch-port-forward.sh /usr/local/bin/watch-port-forward.sh
 COPY probe-log.sh /usr/local/bin/probe-log.sh
 COPY probe.sh /usr/local/bin/probe.sh
 COPY tunnels-json.sh /usr/local/bin/tunnels-json.sh
+COPY rotation.sh /usr/local/bin/rotation.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/watch-port-forward.sh
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

@@ -194,6 +194,8 @@ services:
       net.ipv6.fib_multipath_hash_policy: ${EGRESS_HASH_POLICY:-0}
     environment:
       EGRESS_MODE: ${EGRESS_MODE:-failover}
+      EGRESS_ROTATE: ${EGRESS_ROTATE:-}
+      TZ: ${TZ:-Europe/Paris}
       HEALTH_REQUIRE_EGRESS: ${HEALTH_REQUIRE_EGRESS:-1}
       APP_PORT: ${APP_PORT}
       # Couples « ip:port » en plus de Caddy -> APP_PORT. Vides ici : l'application d'exemple n'en a pas besoin.

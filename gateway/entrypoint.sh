@@ -16,6 +16,9 @@ LAN_SUBNET6=${LAN_SUBNET6:-fc00::/7}
 # failover : un seul VPN porte la sortie (le premier en vie). balance-dest : répartition entre tous les VPN en vie,
 # une destination gardant le même VPN. balance-flow : répartition par connexion (l'IP de sortie varie d'une connexion à l'autre).
 EGRESS_MODE=${EGRESS_MODE:-failover}
+# Désactivé par défaut. Failover seulement : à l'échéance, la sortie passe au VPN suivant dans VPN_IPS (en cycle). Valeur : durée
+# ISO 8601 (PT5H : toutes les 5 h) ou expression cron à 5 champs (0 4 * * * : chaque jour à 4 h), à l'heure du conteneur (TZ).
+EGRESS_ROTATE=${EGRESS_ROTATE:-}
 PROBE_INTERVAL=${PROBE_INTERVAL:-5}
 PROBE_INTERVAL_DOWN=${PROBE_INTERVAL_DOWN:-1}
 PROBE_TIMEOUT=${PROBE_TIMEOUT:-4}
@@ -32,6 +35,10 @@ export DOCKER_SOCKET
 # `case` et non grep : grep valide ligne par ligne, une valeur sur plusieurs lignes passerait.
 check() { case "$2" in *[!$3' ']*) echo "gateway: $1 contient des caractères invalides" >&2; exit 1 ;; esac; }
 case "$EGRESS_MODE" in failover|balance-dest|balance-flow) ;; *) echo "gateway: EGRESS_MODE doit valoir failover, balance-dest ou balance-flow" >&2; exit 1 ;; esac
+if [ -n "$EGRESS_ROTATE" ]; then
+	[ "$EGRESS_MODE" = failover ] || { echo "gateway: EGRESS_ROTATE exige EGRESS_MODE=failover" >&2; exit 1; }
+	rotation_init "$EGRESS_ROTATE" "$(date +%s)" || { echo "gateway: EGRESS_ROTATE doit être une durée ISO 8601 (PT5H) ou une expression cron à 5 champs" >&2; exit 1; }
+fi
 check ALLOW_IN "$ALLOW_IN" '0-9.:'
 check ALLOW_OUT "$ALLOW_OUT" '0-9.:'
 check VPN_IPS "$VPN_IPS" '0-9.'
@@ -51,11 +58,24 @@ FAMILIES=4
 ips_of() { if [ "$1" = 6 ]; then echo $VPN_IPS6; else echo $VPN_IPS; fi; }
 # ipf <famille> <args ip> : la commande ip dans la bonne famille
 ipf() { f=$1; shift; if [ "$f" = 6 ]; then ip -6 "$@"; else ip "$@"; fi; }
+# premier_en_vie <famille> <décalage> : rang (1..N) du premier VPN « up » en partant du rang décalage+1, en cycle ; 0 si aucun
+premier_en_vie() {
+	# shellcheck disable=SC2046
+	total=$(set -- $(ips_of "$1"); echo $#)
+	k=0
+	while [ "$k" -lt "$total" ]; do
+		rang=$((($2 + k) % total + 1))
+		if eval "[ \"\$up$1_$rang\" = 1 ]"; then echo "$rang"; return 0; fi
+		k=$((k + 1))
+	done
+	echo 0
+}
 
 log() { echo "$(date -Iseconds) gateway: $*"; }
 . /usr/local/bin/probe-log.sh
 . /usr/local/bin/probe.sh
 . /usr/local/bin/tunnels-json.sh
+. /usr/local/bin/rotation.sh
 
 restart_dependents() { # $1=n° du VPN revenu après une panne
 	eval "names=\${RESTART_DEPENDENTS_$1:-}"
@@ -160,7 +180,13 @@ done
 
 trap 'log "arrêt"; [ -z "$surveillances" ] || kill $surveillances 2>/dev/null; exit 0' TERM INT
 
+decalage_rotation=0 rang_actif4=0
 while :; do
+	# rotation : le décalage passe au rang qui suit le VPN actif en IPv4 (rien à faire si aucun n'est actif)
+	if [ -n "$EGRESS_ROTATE" ] && rotation_echue "$(date +%s)" && [ "$rang_actif4" -gt 0 ]; then
+		decalage_rotation=$((rang_actif4 % $(set -- $VPN_IPS; echo $#)))
+		log "rotation planifiée (EGRESS_ROTATE=$EGRESS_ROTATE)"
+	fi
 	# sondes en parallèle, familles comprises : la détection d'un VPN ne dépend pas des timeouts des autres
 	for f in $FAMILIES; do
 		i=0
@@ -190,12 +216,22 @@ while :; do
 			fi
 			eval "ok${f}_$i=$ok ko${f}_$i=$ko up${f}_$i=$up down${f}_$i=$down"
 			[ "$up" = 1 ] && up_names="$up_names vpn$i"
-			if [ "$up" = 1 ] && { [ -z "$want_ips" ] || [ "$EGRESS_MODE" != failover ]; }; then
+			if [ "$up" = 1 ] && [ "$EGRESS_MODE" != failover ]; then
 				want_ips="$want_ips $ip"
 				if [ "$want" = none ]; then want=vpn$i; else want="$want,vpn$i"; fi
 			fi
 		done
 
+		if [ "$EGRESS_MODE" = failover ]; then
+			rang=$(premier_en_vie "$f" "$decalage_rotation")
+			if [ "$rang" -gt 0 ]; then
+				# shellcheck disable=SC2046
+				set -- $(ips_of "$f")
+				eval "want_ips=\${$rang}"
+				want=vpn$rang
+			fi
+			[ "$f" != 4 ] || rang_actif4=$rang
+		fi
 		[ "$f" = 4 ] && echo "$up_names" > /run/gateway/up
 		# idempotent, rejoué à chaque cycle (auto-réparation si la route a été modifiée)
 		if [ "$want" = none ]; then
