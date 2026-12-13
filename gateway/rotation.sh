@@ -106,3 +106,10 @@ rotation_echue() {
 	# shellcheck disable=SC2046
 	cron_correspond "$EGRESS_ROTATE" $(date -d "@$1" '+%M %H %d %m %w')
 }
+
+# $1=rang du tunnel : faux quand PORT_FORWARD_<rang> est défini. Ce Gluetun porte l'écoute entrante de l'application : changer de
+# serveur change son port redirigé, et ce qui l'annonce reste sur une adresse qui ne mène plus nulle part.
+rotation_tunnel_renouvelable() {
+	eval "port_redirige=\${PORT_FORWARD_$1:-}"
+	[ -z "$port_redirige" ]
+}

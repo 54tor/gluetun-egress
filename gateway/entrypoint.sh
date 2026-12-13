@@ -190,7 +190,7 @@ while :; do
 	# rotation : le décalage passe au rang qui suit le VPN actif en IPv4 (rien à faire si aucun n'est actif)
 	if [ -n "$EGRESS_ROTATE" ] && rotation_echue "$(date +%s)" && [ "$rang_actif4" -gt 0 ]; then
 		decalage_rotation=$((rang_actif4 % $(set -- $VPN_IPS; echo $#)))
-		if [ "$EGRESS_ROTATE_SERVERS" = 1 ]; then
+		if [ "$EGRESS_ROTATE_SERVERS" = 1 ] && rotation_tunnel_renouvelable "$rang_actif4"; then
 			echo "vpn$rang_actif4 $(date +%s)" > /run/gateway/.renew.tmp && mv /run/gateway/.renew.tmp /run/gateway/renew
 		fi
 		log "rotation planifiée (EGRESS_ROTATE=$EGRESS_ROTATE)"
