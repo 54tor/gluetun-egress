@@ -67,7 +67,7 @@ TZ=UTC rotation_echue $((a_quatre_heures + 3600)) && due=oui || due=non
 verifier "cron-hors-heure" non "$due"
 
 # Un tunnel dont le port redirigé est surveillé (PORT_FORWARD_<rang>) ne change jamais de serveur.
-PORT_FORWARD_1=swc-noeud-gluetun1
+export PORT_FORWARD_1=swc-noeud-gluetun1
 verifier "tunnel-avec-port-redirige-jamais-renouvele" non "$(resultat rotation_tunnel_renouvelable 1)"
 verifier "tunnel-sans-port-redirige-renouvelable" oui "$(resultat rotation_tunnel_renouvelable 2)"
 
