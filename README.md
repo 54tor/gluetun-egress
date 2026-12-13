@@ -864,6 +864,9 @@ Gluetun vers le Caddy ou le gateway de l'autre), redémarrer `gluetun1` et le ga
   la redirection revient presque toujours : sa demande NAT-PMP peut expirer au démarrage sans jamais être renouvelée), puis,
   `PF_DEPENDENTS_DELAY` secondes après (défaut 5), les conteneurs de `RESTART_DEPENDENTS_<n>`. Cette relance-là est faite par
   le script lui-même : un redémarrage rapide n'est pas vu comme *down* par le gateway. Un conteneur arrêté n'est jamais relancé.
+  Un port redirigé qui change de valeur sans que le conteneur redémarre (changement de serveur de `EGRESS_ROTATE_SERVERS`)
+  relance, `PF_DEPENDENTS_DELAY` secondes après, les seuls conteneurs de `RESTART_DEPENDENTS_<n>` : ils ne suivent pas le nouveau port seuls.
+  Le conteneur qui écoute ou annonce ce port doit donc figurer dans cette liste.
   `PORT_FORWARD_FILE` change le fichier lu. Test, sans conteneur ni vrai socket : `sh gateway/tests/watch-port-forward/run.sh`
   (faux démon Docker en Python, `python3` requis ; environ 25 s).
 - **Si le gateway redémarre hors de Compose** (politique `restart` du conteneur, `docker restart`),

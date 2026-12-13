@@ -5,6 +5,8 @@
 # Les conteneurs qui partagent la pile du Gluetun (arguments suivants) restent orphelins, sans réseau, quand il redémarre :
 # ils sont relancés à leur tour, PF_DEPENDENTS_DELAY secondes après lui. Le gateway ne le fait pas dans ce cas, un
 # redémarrage rapide n'étant pas vu comme une panne.
+# Un port redirigé qui change de valeur sans que le conteneur redémarre (changement de serveur demandé par le gateway, rotation
+# EGRESS_ROTATE_SERVERS) relance les seuls dépendants, PF_DEPENDENTS_DELAY secondes après : ils ne suivent pas le nouveau port seuls.
 # Usage : watch-port-forward.sh <conteneur du Gluetun> [conteneur dépendant...]
 # Variables : DOCKER_SOCKET (/var/run/docker.sock), PF_CHECK_EVERY (30 s), PF_MISS_LIMIT (6), PF_DEPENDENTS_DELAY (5 s),
 # PORT_FORWARD_FILE (/gluetun/forwarded_port).
@@ -42,29 +44,44 @@ conteneur_en_marche() {
 	appel_docker GET "/containers/$conteneur/json" | grep -Eq '"Running": ?true'
 }
 
-port_redirige_present() {
-	appel_docker GET "/containers/$conteneur/archive?path=$PORT_FORWARD_FILE" | tar -xO 2>/dev/null | grep -q .
+port_redirige() { # le port lu dans le Gluetun, vide s'il est absent
+	appel_docker GET "/containers/$conteneur/archive?path=$PORT_FORWARD_FILE" | tar -xO 2>/dev/null | tr -d '[:space:]'
+}
+
+relancer_les_dependants() {
+	for dependant in $dependants; do
+		log "$1 : relance de $dependant -> HTTP $(relancer "$dependant")"
+	done
 }
 
 controles_manques=0
+dernier_port=""
 while sleep "$PF_CHECK_EVERY"; do
 	if ! conteneur_en_marche; then
 		controles_manques=0
 		continue
 	fi
-	if port_redirige_present; then
+	port_actuel=$(port_redirige)
+	if [ -n "$port_actuel" ]; then
 		controles_manques=0
+		# Un changement de serveur sans redémarrage du conteneur (rotation du gateway, vpn-check.sh) donne un autre port : ce qui
+		# écoutait ou annonçait l'ancien reste sur une adresse qui ne mène plus nulle part.
+		if [ -n "$dernier_port" ] && [ "$port_actuel" != "$dernier_port" ] && [ -n "$dependants" ]; then
+			log "$conteneur : port redirigé $dernier_port -> $port_actuel"
+			sleep "$PF_DEPENDENTS_DELAY"
+			relancer_les_dependants "port redirigé changé"
+		fi
+		dernier_port=$port_actuel
 		continue
 	fi
 	controles_manques=$((controles_manques + 1))
 	if [ "$controles_manques" -ge "$PF_MISS_LIMIT" ]; then
 		log "$conteneur sans port redirigé depuis $controles_manques contrôles : relance -> HTTP $(relancer "$conteneur")"
 		controles_manques=0
+		dernier_port=""
 		if [ -n "$dependants" ]; then
 			sleep "$PF_DEPENDENTS_DELAY"
-			for dependant in $dependants; do
-				log "$conteneur relancé : relance de $dependant -> HTTP $(relancer "$dependant")"
-			done
+			relancer_les_dependants "$conteneur relancé"
 		fi
 	fi
 done

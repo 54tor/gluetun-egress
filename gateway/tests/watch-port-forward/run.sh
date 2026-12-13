@@ -1,11 +1,12 @@
 #!/bin/sh
 # Test de watch-port-forward.sh contre un faux démon Docker (fake_docker.py) : aucun conteneur, aucun vrai socket.
-# Quatre scénarios, une seule surveillance qui tourne pendant tout le test :
+# Cinq scénarios, une seule surveillance qui tourne pendant tout le test :
 #   A. le conteneur est arrêté                  -> aucune relance (rien à relancer)
 #   B. il tourne et le port est présent         -> aucune relance
 #   C. il tourne et le port est absent          -> exactement une relance du Gluetun, une fois la limite de contrôles manqués
 #                                                  atteinte, puis une relance de chacun de ses dépendants (ils restent orphelins sinon)
 #   D. le port revient puis disparaît 2 fois    -> pas de nouvelle relance (le compteur est remis à zéro dès que le port revient)
+#   E. le port change de valeur                 -> relance des seuls dépendants, jamais du Gluetun
 # Sortie : « OK <scénario> » ou « ECHEC <scénario> : <raison> » ; code de sortie 0 si tout passe.
 set -u
 
@@ -87,5 +88,18 @@ echo 51234 > "$dossier_temporaire/etat/port"
 sleep 3
 verifier "D-compteur-remis-a-zero" 1 "$(compter_les_relances)"
 verifier "D-dependants-pas-relances-en-plus" 1 "$(compter_les_relances vpnstack-client-1)"
+
+# E. le port change de valeur, le conteneur n'est pas relancé : seuls les dépendants le sont
+echo 61234 > "$dossier_temporaire/etat/port"
+attente=0
+while [ "$(compter_les_relances vpnstack-client-1)" -lt 2 ] && [ "$attente" -lt 10 ]; do
+	sleep 1
+	attente=$((attente + 1))
+done
+verifier "E-port-change-gluetun-intact" 1 "$(compter_les_relances)"
+verifier "E-port-change-dependant-relance" 2 "$(compter_les_relances vpnstack-client-1)"
+verifier "E-port-change-wgentry-relance" 2 "$(compter_les_relances vpnstack-wgentry1-1)"
+sleep 3
+verifier "E-pas-de-relance-en-boucle" 2 "$(compter_les_relances vpnstack-client-1)"
 
 [ "$nombre_echecs" -eq 0 ]
